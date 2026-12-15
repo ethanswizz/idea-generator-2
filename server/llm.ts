@@ -4,12 +4,14 @@
 // Schemas avoid integer minimum/maximum (Anthropic rejects them), so ranges
 // live in descriptions and are clamped in code.
 
-import { clampScore } from '../public/js/score.js';
+import { clampScore, isJudged, scoreSum } from '../public/js/score.js';
 import type { ChatFn } from './providers.ts';
 export type { ChatFn, ChatRequest } from './providers.ts';
 
 export type Lang = 'sv' | 'en';
 type Pitch = { title: string; pitch: string };
+/** A parent idea, with the jury's verdict when it has one (the Idea rows from db.ts fit). */
+type Parent = Pitch & { reason?: string | null; originality?: number | null; feasibility?: number | null; impact?: number | null; judgedAt?: string | null };
 type Flow = { system: string; expand: string; combine: string };
 type BoardCtx = { goal: string };
 export type Judgement = { originality: number; feasibility: number; impact: number; reason: string; keywords: string[] };
@@ -91,6 +93,20 @@ function context(board: BoardCtx, existingTitles: string[]) {
 }
 
 const fmtIdea = (i: Pitch) => (i.pitch ? `${i.title}: ${i.pitch}` : i.title);
+
+/** The idea, then what the jury said about it, so the next generation can answer the criticism. */
+function fmtParent(i: Parent) {
+  const reason = i.reason?.trim();
+  if (!reason) return fmtIdea(i);
+  const sum = isJudged(i) ? ` (${scoreSum(i)}/15)` : '';
+  return `${fmtIdea(i)}\nThe jury's verdict${sum}: ${reason}`;
+}
+const hasVerdict = (...xs: Parent[]) => xs.some((i) => i.reason?.trim());
+
+const ANSWER_VERDICT_EXPAND =
+  'Use the jury\'s verdict: keep what it valued and fix, remove or route around the weakness it named. Do not bring back the criticised mechanism under a new name.';
+const ANSWER_VERDICT_COMBINE =
+  'Use the jury\'s verdicts: the combination should keep what the jury valued in each idea and resolve at least one weakness it named, not add the two weaknesses together.';
 
 export const JUDGE_SYSTEM = `You are a strict, experienced innovation jury. You score ideas on three criteria, each an integer 1–5.
 
@@ -193,10 +209,11 @@ export function makeLLM(chat: ChatFn) {
   });
 
   return {
-    async expand(a: { model: string; flow: Flow; board: BoardCtx; idea: Pitch; existingTitles: string[]; lang: Lang }) {
+    async expand(a: { model: string; flow: Flow; board: BoardCtx; idea: Parent; existingTitles: string[]; lang: Lang }) {
       const user = [
         a.flow.expand,
-        `The concept:\n${fmtIdea(a.idea)}`,
+        `The concept:\n${fmtParent(a.idea)}`,
+        hasVerdict(a.idea) ? ANSWER_VERDICT_EXPAND : '',
         context(a.board, a.existingTitles),
         languageRule(a.lang),
       ]
@@ -208,11 +225,12 @@ export function makeLLM(chat: ChatFn) {
       return { ideas: ideas.slice(0, 3), costUsd };
     },
 
-    async combine(a: { model: string; flow: Flow; board: BoardCtx; a: Pitch; b: Pitch; existingTitles: string[]; lang: Lang }) {
+    async combine(a: { model: string; flow: Flow; board: BoardCtx; a: Parent; b: Parent; existingTitles: string[]; lang: Lang }) {
       const user = [
         a.flow.combine,
-        `Idea 1:\n${fmtIdea(a.a)}`,
-        `Idea 2:\n${fmtIdea(a.b)}`,
+        `Idea 1:\n${fmtParent(a.a)}`,
+        `Idea 2:\n${fmtParent(a.b)}`,
+        hasVerdict(a.a, a.b) ? ANSWER_VERDICT_COMBINE : '',
         context(a.board, a.existingTitles),
         languageRule(a.lang),
       ]

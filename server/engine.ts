@@ -12,7 +12,7 @@ import { fetchPapers as realFetchPapers, researchLeads, xLeads } from './leads.t
 import { writeBrief, writeProject } from './project.ts';
 import { PROVIDERS, ProviderError, parseModel, type AppSettings, type ChatFn, type Role } from './providers.ts';
 import { fitness, isJudged, medal, scoreSum } from '../public/js/score.js';
-import { nextMove } from '../public/js/evolve.js';
+import { nextMove, stagnation } from '../public/js/evolve.js';
 import { overBudget } from './autopilot.ts';
 
 export class AppError extends Error {
@@ -461,7 +461,7 @@ export function createEngine(deps: Deps) {
      * judgements so the next step sees the scores.
      */
     async autoStep(boardId: number): Promise<{ did: 'idle' | 'judge' | 'expand' | 'combine'; reason?: string; ids?: number[] }> {
-      mustBoard(boardId);
+      const board = mustBoard(boardId);
       const ideas = repo.listIdeas(boardId);
       if (!ideas.length) return { did: 'idle', reason: 'empty' };
       const judgeAll = async (ids: number[]) => {
@@ -474,6 +474,8 @@ export function createEngine(deps: Deps) {
         await judgeAll(unjudged.map((i) => i.id));
         return { did: 'judge', ids: unjudged.map((i) => i.id) };
       }
+      // Checked after judging, so the latest ideas count. A new seed or guest starts the count again.
+      if (board.config.stopWhenStagnant && stagnation(ideas)?.stagnant) return { did: 'idle', reason: 'stagnant' };
       const move = nextMove(ideas, repo.listEdges(boardId), { busy: judging });
       if (!move) return { did: 'idle', reason: 'nothing_to_do' };
       if (move.type === 'expand') {
