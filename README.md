@@ -11,11 +11,12 @@ Each board has a **goal** that every step works toward. Seed it with a thought, 
 - **Boards with their own goal and setup.** Each board has its own creation flow (prompts), jury guidance, scouts, models, autopilot and limits. Templates only seed a new board.
 - **Canvas.** Infinite pan and zoom with a force layout, so families cluster. Drag an idea onto another to cross them. Hovering lights up an idea's whole lineage, and a ball grows with its score.
 - **Explainable jury.** Originality, feasibility and impact are scored 1–5 each, with a one-sentence reason and 2–4 keywords. The medal is computed in code: bronze from 9/15, silver from 11, gold from 13. It is calibrated against reference ideas (`npm run calibrate`), and gold is rare on purpose.
-- **Evolution autopilot (server-side).** Boards set to *automatic* breed parents by tournament selection on the jury score, and now and then expand a strong idea instead. The autopilot keeps running with no browser open, within its limits:
+- **Evolution autopilot (server-side).** Boards set to *automatic* breed parents by tournament selection on the jury score, and now and then expand a strong idea instead. Each child is written with its parents' jury verdicts in view and is asked to answer the weakness they name. The autopilot keeps running with no browser open, within its limits:
   - steps per hour
   - USD per day per board
   - a global USD per day
   - error backoff
+  - a stagnation stop: it pauses when the latest 8 bred ideas neither beat the mean of the 8 before nor set a new best. A new seed, guest or lead starts the count again. It can be turned off per board.
 - **Scouts.**
   - *X trends*: Grok with live X search via OpenRouter. A lead is kept only if its post is among the search engine's own citations.
   - *AI research*: Hugging Face daily and semantic paper search, aimed at the goal.
@@ -42,7 +43,7 @@ Needs Node 25 or newer, which runs TypeScript directly. There is no build step.
 ```bash
 npm install          # one dependency: @anthropic-ai/sdk
 npm start            # http://localhost:8300
-npm test             # 54 tests, fake LLM, no network
+npm test             # 56 tests, fake LLM, no network
 npm run calibrate    # real judge vs. reference ideas (~$0.07); -- --model ollama:qwen3:8b for others
 ```
 

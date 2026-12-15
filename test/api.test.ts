@@ -114,12 +114,17 @@ test('full loop: seed → background judge → expand → combine → export', a
   assert.match(e.ideas[0].title, /^Barn \d+\.1$/, 'quotes and trailing period are stripped');
   assert.match(lastCall('expand').user, /Every idea must serve this goal/);
   assert.match(lastCall('expand').user, /- Lånecyklar/, 'existing titles reach the prompt');
+  assert.match(lastCall('expand').user, /Lånecyklar\nThe jury's verdict \(9\/15\): Stark mekanism, oklar kund\./, 'the parent comes with its verdict');
+  assert.match(lastCall('expand').user, /fix, remove or route around the weakness/);
   await engine.idle();
   assert.ok(e.ideas.every((i: any) => repo.getIdea(i.id)!.judgedAt), 'children are judged in the background');
 
   const [c1, c2] = e.ideas;
   const { data: c } = await api('POST', `/api/boards/${board.id}/combine`, { a: c1.id, b: c2.id });
   assert.equal(c.idea.generation, 2);
+  const comb = lastCall('combine').user;
+  assert.equal(comb.match(/The jury's verdict \(9\/15\): Stark mekanism/g)?.length, 2, 'both parents come with their verdicts');
+  assert.match(comb, /resolve at least one weakness/);
   await engine.idle();
   judgeScores = { originality: 9, feasibility: 0, impact: 4 }; // out of range on purpose
   const { data: j } = await api('POST', `/api/ideas/${c.idea.id}/judge`, {});
