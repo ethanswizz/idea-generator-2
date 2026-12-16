@@ -7,7 +7,7 @@ import { t, getLang, setLang, applyI18n, errorText } from './i18n.js';
 import { Graph, KIND_COLORS } from './graph.js';
 import { loadSettings, saveSettings, pushSettings, ROLES, PROVIDER_IDS, providersInUse, DEFAULTS } from './settings.js';
 import { medal, scoreSum, fitness, CRITERIA } from './score.js';
-import { evolutionStats } from './evolve.js';
+import { evolutionStats, stagnation } from './evolve.js';
 import { openDashboard } from './dashboard.js';
 import { openReport } from './report.js';
 
@@ -284,7 +284,9 @@ function renderHeader() {
   const usesChatGPT = ROLES.some(r => (b.config.models?.[r] || S.settings.models[r]).startsWith('chatgpt:'));
   const usage = $('#chatgpt-usage');
   usage.hidden = !usesChatGPT;
-  clear(usage, getLang() === 'en' ? 'Using ChatGPT plan · ' : 'Använder ChatGPT-plan · ', h('a', { href: 'https://chatgpt.com/settings/usage', target: '_blank', rel: 'noopener noreferrer' }, getLang() === 'en' ? 'Manage usage' : 'Hantera användning'));
+  clear(usage, t('chatgptUsing') + ' · ', h('a', { href: 'https://chatgpt.com/settings/usage', target: '_blank', rel: 'noopener noreferrer' }, t('chatgptManageUsage')));
+  $('#chatgpt-autopilot-note').hidden = !usesChatGPT;
+  $('#chatgpt-autopilot-note').textContent = t('chatgptAutopilotNote');
   const auto = b.config.mode === 'auto';
   const btn = $('#mode-toggle');
   btn.textContent = auto ? t('auto') : t('manual');
@@ -305,7 +307,7 @@ function renderAutopilot() {
   }
   const secs = st.until ? Math.max(0, Math.ceil((st.until - Date.now()) / 1000)) : 0;
   const time = st.until ? new Date(st.until).toLocaleTimeString(getLang() === 'sv' ? 'sv-SE' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
-  const key = st.state === 'idle' ? (st.last === 'empty' ? 'ap_idle_empty' : st.last === 'nothing_to_do' ? 'ap_idle_nothing' : 'ap_idle') : `ap_${st.state}`;
+  const key = st.state === 'idle' ? (st.last === 'empty' ? 'ap_idle_empty' : st.last === 'nothing_to_do' ? 'ap_idle_nothing' : st.last === 'stagnant' ? 'ap_idle_stagnant' : 'ap_idle') : `ap_${st.state}`;
   chip.textContent = t(key, { s: `${secs} s`, time, m: st.message ?? '' });
   chip.title = t('apMeta', { n: st.stepsLastHour ?? 0, usd: (st.spentToday ?? S.spentToday ?? 0).toFixed(3) });
   chip.className = `ap-chip ${['error', 'backoff', 'board_budget', 'global_budget', 'hourly'].includes(st.state) ? 'warn' : st.state === 'running' ? 'busy' : ''}`;
@@ -484,6 +486,7 @@ function renderOverview() {
   if (!b) return clear(panel);
   const ideas = ideaList();
   const stats = evolutionStats(ideas);
+  const stuck = stagnation(ideas);
   const ranked = ideas.filter((i) => fitness(i) != null).sort((x, y) => fitness(y) - fitness(x)).slice(0, 12);
   const fmt = (v) => (v == null ? '–' : v.toFixed(1));
   const s = b.summary;
@@ -494,7 +497,10 @@ function renderOverview() {
       ? h('div', { class: 'evo' }, h('span', { class: 'muted' }, t('evolution')),
           h('div', {}, stats.latest != null
             ? t('evoLine', { g: stats.generation, first: fmt(stats.first), latest: fmt(stats.latest), best: stats.best })
-            : t('evoShort', { g: stats.generation, best: stats.best })))
+            : t('evoShort', { g: stats.generation, best: stats.best })),
+          stuck?.stagnant
+            ? h('p', { class: 'muted' }, t('evoStagnant', { n: stuck.window, latest: fmt(stuck.latest), previous: fmt(stuck.previous), best: stuck.bestBefore }))
+            : null)
       : null,
     h('section', { class: 'summary' },
       h('div', { class: 'row space' }, h('h3', {}, t('summary')),
@@ -639,6 +645,7 @@ async function boardSettingsDialog() {
   const tplSel = h('select', {}, S.templates.map((x) => h('option', { value: x.id }, localName(x.name))));
   const guidance = area(c.judgeGuidance, 2, { placeholder: t('judgeGuidancePh') });
   const autoProj = h('input', { type: 'checkbox', checked: c.autoProjectOnGold });
+  const stopStuck = h('input', { type: 'checkbox', checked: c.stopWhenStagnant });
   const xOn = h('input', { type: 'checkbox', checked: c.researchers.x.enabled }), xFocus = inp(c.researchers.x.focus, { placeholder: t('focusPh') });
   const rOn = h('input', { type: 'checkbox', checked: c.researchers.research.enabled }), rFocus = inp(c.researchers.research.focus, { placeholder: t('focusPh') });
   const mode = h('select', {}, h('option', { value: 'manual', selected: c.mode === 'manual' }, t('manual')), h('option', { value: 'auto', selected: c.mode === 'auto' }, t('auto')));
@@ -677,6 +684,7 @@ async function boardSettingsDialog() {
       h('label', { class: 'check' }, rOn, t('researchScout')), field(t('focus'), rFocus)),
     h('fieldset', {}, h('legend', {}, t('autopilot')),
       field(t('mode'), mode), h('div', { class: 'grid3' }, field(t('pace'), pace), field(t('stepsPerHour'), sph), field(t('usdPerDay'), usd)),
+      h('label', { class: 'check' }, stopStuck, t('stopWhenStagnant')),
       h('small', { class: 'muted' }, t('rateNote'))),
     h('fieldset', {}, h('legend', {}, t('models')), h('small', { class: 'muted' }, t('modelsBoardNote')),
       h('div', { class: 'grid2' }, ROLES.map((r) => field(t(`role_${r}`), models[r])))),
@@ -703,7 +711,7 @@ async function boardSettingsDialog() {
           title: title.value, goal: goal.value,
           config: {
             lang: lang.value, flowName: flowName.value, flow: { system: sys.value, expand: exp.value, combine: comb.value },
-            judgeGuidance: guidance.value, autoProjectOnGold: autoProj.checked,
+            judgeGuidance: guidance.value, autoProjectOnGold: autoProj.checked, stopWhenStagnant: stopStuck.checked,
             researchers: { x: { enabled: xOn.checked, focus: xFocus.value }, research: { enabled: rOn.checked, focus: rFocus.value } },
             mode: mode.value, autopilotSeconds: Number(pace.value), rate: { stepsPerHour: Number(sph.value), usdPerDay: Number(usd.value) },
             models: Object.fromEntries(ROLES.map((r) => [r, models[r].value])),

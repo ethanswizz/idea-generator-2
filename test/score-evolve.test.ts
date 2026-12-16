@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clampScore, fitness, medal, medalFromSum, scoreSum } from '../public/js/score.js';
-import { evolutionStats, expandedIds, nextMove, pairKey, usedPairs } from '../public/js/evolve.js';
+import { evolutionStats, expandedIds, nextMove, pairKey, stagnation, usedPairs } from '../public/js/evolve.js';
 
 const idea = (id: number, sum: number | null, extra: any = {}) => {
   const base: any = { id, kind: 'expand', generation: 1, medalOverride: null, ...extra };
@@ -110,4 +110,29 @@ test('evolution stats leave seeds out and compare first and latest windows', () 
   assert.equal(s.best, 12);
   assert.equal(s.generation, 5);
   assert.equal(evolutionStats(ideas.slice(0, 5)).latest, null, 'no "latest" until there is more than one window');
+});
+
+test('stagnation: two flat windows stop, a rising mean or a new best does not, new material restarts the count', () => {
+  const run = (from: number, sums: number[], extra: any = {}) => sums.map((s, n) => idea(from + n, s, extra));
+  const seed = idea(1, 6, { kind: 'seed', generation: 0 });
+  const flat = [seed, ...run(2, Array(8).fill(10)), ...run(10, Array(8).fill(10))];
+
+  assert.equal(stagnation(flat.slice(0, 16)), null, 'null until two full windows');
+  const s = stagnation(flat)!;
+  assert.equal(s.stagnant, true);
+  assert.deepEqual([s.latest, s.previous, s.bestBefore, s.bestLatest], [10, 10, 10, 10]);
+
+  const rising = [seed, ...run(2, Array(8).fill(9)), ...run(10, [9, 9, 9, 9, 9, 9, 10, 10])];
+  assert.equal(stagnation(rising)!.stagnant, false, 'a higher mean keeps going');
+
+  const falling = [seed, ...run(2, Array(8).fill(10)), ...run(10, [7, 7, 7, 7, 7, 7, 7, 11])];
+  assert.equal(stagnation(falling)!.stagnant, false, 'a new best keeps going, even on a lower mean');
+
+  const fresh = [...flat, idea(18, 8, { kind: 'seed', generation: 0 }), ...run(19, Array(8).fill(10))];
+  assert.equal(stagnation(fresh), null, 'a new seed starts the count again');
+  const guest = [...flat, idea(18, 8, { kind: 'guest' })];
+  assert.equal(stagnation(guest), null, 'so does a guest');
+
+  const unjudged = [...flat.slice(0, 16), ...run(17, Array(8).fill(null))];
+  assert.equal(stagnation(unjudged), null, 'unjudged ideas do not count');
 });

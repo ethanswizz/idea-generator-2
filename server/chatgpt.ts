@@ -27,6 +27,8 @@ async function boundedCancel(cancel: () => Promise<unknown>) {
 const validClient = (id: string) => /^oaiapp_[A-Za-z0-9_-]{1,200}$/.test(id);
 type Attempt = { id: string; state: string; nonce: string; verifier: string; cookie: string; redirect: string; account?: Account; clientId: string; expires: number; consumed: boolean; controller: AbortController; consent: boolean };
 
+// jwks_uri from https://auth.openai.com/.well-known/openid-configuration
+// (public metadata checked 2026-12-07). Keep the issuer/key endpoint pinned.
 export function identityVerifier(jwks: JWTVerifyGetKey = createRemoteJWKSet(new URL(`${ISSUER}/.well-known/jwks.json`), {
   [customFetch]: (url, options) => fetch(url, { ...options, redirect: 'error' }),
 })) {
@@ -44,8 +46,10 @@ export function identityVerifier(jwks: JWTVerifyGetKey = createRemoteJWKSet(new 
 }
 
 export class ChatGPT {
-  private data: Credentials;
-  private store: CredentialStore;
+  private loaded?: Credentials;
+  private store?: CredentialStore;
+  private openStore: () => CredentialStore;
+  private closed = false;
   private fetcher: typeof fetch;
   private verify: ReturnType<typeof identityVerifier>;
   private now: () => number;
@@ -57,14 +61,23 @@ export class ChatGPT {
   private message = '';
   private paused = new Set<string>();
 
-  constructor(store: CredentialStore, options: { fetcher?: typeof fetch; verify?: ReturnType<typeof identityVerifier>; now?: () => number } = {}) {
-    this.store = store;
-    try { this.data = store.load(); } catch (e) { store.close(); throw e; }
+  constructor(store: CredentialStore | (() => CredentialStore), options: { fetcher?: typeof fetch; verify?: ReturnType<typeof identityVerifier>; now?: () => number } = {}) {
+    this.openStore = typeof store === 'function' ? store : () => store;
+    if (typeof store !== 'function') this.store = store;
     this.fetcher = options.fetcher ?? fetch;
     this.verify = options.verify ?? identityVerifier();
     this.now = options.now ?? Date.now;
   }
-  private save() { this.store.save(this.data); }
+  private get data(): Credentials {
+    if (this.closed) throw new Error('ChatGPT session is closed');
+    if (!this.loaded) {
+      const store = this.openStore();
+      try { this.loaded = store.load(); this.store = store; }
+      catch (e) { store.close(); throw e; }
+    }
+    return this.loaded;
+  }
+  private save() { const data = this.data; this.store!.save(data); }
   private expire() { if (this.pending && this.pending.expires <= this.now()) this.cancel(); }
   status() {
     this.expire();
@@ -310,7 +323,7 @@ export class ChatGPT {
     } catch (e) { if (e instanceof ChatGPTError) throw e; return fail('interrupted', 'ChatGPT response was interrupted. Try again.'); }
     return fail('interrupted', 'ChatGPT stream ended without completion. Try again.');
   }
-  close() { this.cancel(); this.stopRequests(); this.store.close(); }
+  close() { this.cancel(); this.stopRequests(); this.closed = true; this.store?.close(); }
 }
 
 /** Incremental SSE decoding, including UTF-8 and CRLF split across chunks. */

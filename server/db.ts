@@ -148,6 +148,8 @@ export type BoardConfig = {
   /** Seconds between autopilot steps (pace). */
   autopilotSeconds: number;
   rate: { stepsPerHour: number; usdPerDay: number };
+  /** Autopilot goes idle when the latest bred ideas score no better than the ones before (evolve.js `stagnation`). */
+  stopWhenStagnant: boolean;
   autoProjectOnGold: boolean;
   /** Per-role model overrides ("provider:model"); empty = the app-wide setting. */
   models: Partial<Record<(typeof MODEL_ROLES)[number], string>>;
@@ -163,6 +165,7 @@ export function defaultConfig(template = DEFAULT_TEMPLATES[0]): BoardConfig {
     mode: 'manual',
     autopilotSeconds: 10,
     rate: { stepsPerHour: 60, usdPerDay: 1 },
+    stopWhenStagnant: true,
     autoProjectOnGold: true,
     models: {},
   };
@@ -209,6 +212,7 @@ export function mergeConfig(base: BoardConfig, raw: any): BoardConfig {
       stepsPerHour: Number.isFinite(sph) ? Math.min(3600, Math.max(1, Math.round(sph))) : base.rate.stepsPerHour,
       usdPerDay: Number.isFinite(usd) ? Math.min(1000, Math.max(0, Math.round(usd * 100) / 100)) : base.rate.usdPerDay,
     },
+    stopWhenStagnant: b(r.stopWhenStagnant, base.stopWhenStagnant),
     autoProjectOnGold: b(r.autoProjectOnGold, base.autoProjectOnGold),
     models,
   };

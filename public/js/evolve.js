@@ -84,6 +84,35 @@ export function nextMove(ideas, edges, opts = {}) {
 }
 
 /**
+ * Has breeding stopped paying off? Counts the judged expand and combine
+ * ideas made since the latest seed or guest (new material starts the count
+ * again) and compares the latest `window` of them with the `window` before.
+ * Stagnant when the latest window neither raises the mean nor sets a new
+ * best for the board. Null until there are two full windows.
+ *
+ * It reads the same jury scores it is judging, so "stagnant" means the jury
+ * sees no progress, not that there is none.
+ */
+export function stagnation(ideas, window = 8) {
+  const sorted = [...ideas].sort((a, b) => a.id - b.id);
+  let start = 0;
+  sorted.forEach((i, n) => {
+    if (i.kind === 'seed' || i.kind === 'guest') start = n + 1;
+  });
+  const bred = sorted.slice(start).filter((i) => (i.kind === 'expand' || i.kind === 'combine') && fitness(i) != null);
+  if (bred.length < 2 * window) return null;
+  const latest = bred.slice(-window);
+  const previous = bred.slice(-2 * window, -window);
+  const latestIds = new Set(latest.map((i) => i.id));
+  const mean = (xs) => xs.reduce((s, i) => s + fitness(i), 0) / xs.length;
+  const scored = (xs) => xs.filter((i) => fitness(i) != null).map(fitness);
+  const bestBefore = Math.max(...scored(ideas.filter((i) => !latestIds.has(i.id))));
+  const bestLatest = Math.max(...latest.map(fitness));
+  const s = { window, latest: mean(latest), previous: mean(previous), bestBefore, bestLatest };
+  return { ...s, stagnant: s.latest <= s.previous && bestLatest <= bestBefore };
+}
+
+/**
  * Has quality moved? Mean fitness of the first and the latest `window` bred
  * ideas (seeds and guests excluded: a bare topic scores low by design and
  * would flatter the climb, and guests were bred on another board), plus the best so far.

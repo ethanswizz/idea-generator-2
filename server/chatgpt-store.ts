@@ -1,5 +1,6 @@
 // Credentials belong to one OS user, never to browser settings or the board DB.
-import { mkdirSync, lstatSync, readFileSync, openSync, closeSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
+import { mkdirSync, lstatSync, readFileSync, openSync, closeSync, writeFileSync, renameSync, unlinkSync, linkSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -24,14 +25,42 @@ export function fileStore(directory: string): CredentialStore {
   privateFile(directory, true);
   const file = join(directory, 'credentials.json');
   const lock = join(directory, 'lock');
-  let fd: number;
-  try { fd = openSync(lock, 'wx', 0o600); }
-  catch { throw new Error('ChatGPT storage is locked. Stop the other instance; remove a stale lock only after verifying it is no longer running.'); }
-  writeFileSync(fd, String(process.pid));
-  closeSync(fd);
+  // SQLite's OS-held transaction lock serializes PID-lock recovery and is
+  // released even on SIGKILL. A check-then-unlink of the PID file alone races
+  // when two processes try to recover the same dead owner.
+  const guardPath = join(directory, 'lock.sqlite');
+  try { closeSync(openSync(guardPath, 'wx', 0o600)); }
+  catch (e: any) { if (e.code !== 'EEXIST') throw e; }
+  privateFile(guardPath);
+  const guard = new DatabaseSync(guardPath);
+  const releaseGuard = () => { try { guard.exec('ROLLBACK'); } catch {} guard.close(); };
+  let owned: ReturnType<typeof lstatSync>;
+  try {
+    guard.exec('PRAGMA busy_timeout=0; BEGIN IMMEDIATE');
+    try {
+      privateFile(lock);
+      const pid = Number(readFileSync(lock, 'utf8'));
+      if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Unknown lock owner');
+      let dead = false;
+      try { process.kill(pid, 0); }
+      catch (e: any) { if (e.code === 'ESRCH') dead = true; else throw e; }
+      if (!dead) throw new Error('Live lock owner');
+      unlinkSync(lock);
+    } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
+    // Publish a complete PID marker atomically, also respecting older app
+    // versions that use exclusive creation of the PID file without SQLite.
+    const marker = join(directory, `${randomUUID()}.lock-tmp`);
+    try { writeFileSync(marker, String(process.pid), { flag: 'wx', mode: 0o600 }); linkSync(marker, lock); }
+    finally { try { unlinkSync(marker); } catch {} }
+    owned = lstatSync(lock);
+  } catch {
+    releaseGuard();
+    throw new Error('ChatGPT storage is locked or its owner cannot be verified. Close the other ChatGPT instance and try again.');
+  }
   let closed = false;
   return {
     load() {
+      if (closed) throw new Error('ChatGPT storage is closed');
       try {
         privateFile(file);
         const data = JSON.parse(readFileSync(file, 'utf8'));
@@ -50,6 +79,14 @@ export function fileStore(directory: string): CredentialStore {
         renameSync(temp, file);
       } finally { try { unlinkSync(temp); } catch {} }
     },
-    close() { if (!closed) { closed = true; unlinkSync(lock); } },
+    close() {
+      if (closed) return;
+      closed = true;
+      try {
+        const current = lstatSync(lock);
+        if (current.dev === owned.dev && current.ino === owned.ino) unlinkSync(lock);
+      } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
+      finally { releaseGuard(); }
+    },
   };
 }

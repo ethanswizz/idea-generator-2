@@ -10,6 +10,5 @@ export function localRequest(req: IncomingMessage, callback = false, publicNavig
   if (callback) return req.method === 'GET' && host === `127.0.0.1:${port}`;
   if (req.headers.origin && req.headers.origin !== `http://${host}`) return false;
   if (req.headers['sec-fetch-site'] === 'cross-site' && !(publicNavigation && req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document')) return false;
-  if (!['GET', 'HEAD', 'DELETE'].includes(req.method ?? '') && !req.headers['content-type']?.startsWith('application/json')) return false;
   return true;
 }

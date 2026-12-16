@@ -1,7 +1,7 @@
 // The whole HTTP API against an in-memory database and a fake LLM.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer, type Server } from 'node:http';
+import { createServer, request, type Server } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -80,10 +80,11 @@ before(async () => {
 after(() => server.close());
 
 async function api(method: string, path: string, body?: unknown) {
+  const sendsJson = body !== undefined || ['POST', 'PUT', 'PATCH'].includes(method);
   const res = await fetch(base + path, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
+    headers: sendsJson ? { 'Content-Type': 'application/json' } : {},
+    body: sendsJson ? JSON.stringify(body ?? {}) : undefined,
   });
   const type = res.headers.get('content-type') ?? '';
   return { status: res.status, data: type.includes('json') ? await res.json() : await res.text() };
@@ -114,12 +115,17 @@ test('full loop: seed → background judge → expand → combine → export', a
   assert.match(e.ideas[0].title, /^Barn \d+\.1$/, 'quotes and trailing period are stripped');
   assert.match(lastCall('expand').user, /Every idea must serve this goal/);
   assert.match(lastCall('expand').user, /- Lånecyklar/, 'existing titles reach the prompt');
+  assert.match(lastCall('expand').user, /Lånecyklar\nThe jury's verdict \(9\/15\): Stark mekanism, oklar kund\./, 'the parent comes with its verdict');
+  assert.match(lastCall('expand').user, /fix, remove or route around the weakness/);
   await engine.idle();
   assert.ok(e.ideas.every((i: any) => repo.getIdea(i.id)!.judgedAt), 'children are judged in the background');
 
   const [c1, c2] = e.ideas;
   const { data: c } = await api('POST', `/api/boards/${board.id}/combine`, { a: c1.id, b: c2.id });
   assert.equal(c.idea.generation, 2);
+  const comb = lastCall('combine').user;
+  assert.equal(comb.match(/The jury's verdict \(9\/15\): Stark mekanism/g)?.length, 2, 'both parents come with their verdicts');
+  assert.match(comb, /resolve at least one weakness/);
   await engine.idle();
   judgeScores = { originality: 9, feasibility: 0, impact: 4 }; // out of range on purpose
   const { data: j } = await api('POST', `/api/ideas/${c.idea.id}/judge`, {});
@@ -171,7 +177,7 @@ test('board config is validated and clamped', async () => {
   assert.equal(c.lang, 'sv');
 });
 
-test('the judge turns gold into a Claude Code project; a board can switch that off', async () => {
+test('the judge turns gold into a Claude Code project; CLAUDE.md holds no model text; a board can switch it off', async () => {
   judgeScores = { originality: 5, feasibility: 4, impact: 5 };
   const board = await newBoard({ goal: 'Ljud i offentliga rum' });
   const s = await seed(board.id, 'Sjungande parkbänk');
@@ -180,10 +186,14 @@ test('the judge turns gold into a Claude Code project; a board can switch that o
   assert.ok(gold.projectPath, 'gold → project');
   assert.ok(gold.projectPath!.startsWith(projectsRoot));
   assert.match(gold.projectPath!, /sjungande-bank$/, 'slug is ASCII');
+  const brief = readFileSync(join(gold.projectPath!, 'BRIEF.md'), 'utf8');
+  assert.match(brief, /^# Sjungande bänk/);
+  assert.match(brief, /Ljud i offentliga rum/);
+  assert.match(brief, /14\/15 🥇/);
   const claude = readFileSync(join(gold.projectPath!, 'CLAUDE.md'), 'utf8');
-  assert.match(claude, /^# Sjungande bänk/);
-  assert.match(claude, /Ljud i offentliga rum/);
-  assert.match(claude, /14\/15 🥇/);
+  assert.match(claude, /^# Projektets regler\r?\n/);
+  assert.match(claude, /BRIEF\.md/);
+  for (const text of ['Sjungande', 'Ljud i offentliga rum', 'En bänk som sjunger']) assert.ok(!claude.includes(text), `no "${text}" in CLAUDE.md`);
   assert.ok(existsSync(join(gold.projectPath!, 'vault', 'Home.md')));
   assert.match(readFileSync(join(gold.projectPath!, '.gitignore'), 'utf8'), /^vault\/$/m);
 
@@ -366,6 +376,31 @@ test('templates: four defaults, editable, the last one stays', async () => {
   assert.equal((await api('DELETE', `/api/templates/${all.at(-1).id}`)).data.code, 'last_template');
 });
 
+test('only this server\'s own pages may call it: foreign Host (DNS rebinding) and foreign Origin (cross-site) get 403', async () => {
+  const port = new URL(base).port;
+  // fetch() will not send a forged Host, so these go through node:http.
+  const raw = (headers: Record<string, string>, method = 'GET', path = '/api/boards') =>
+    new Promise<number>((done, fail) => {
+      request({ host: '127.0.0.1', port, path, method, headers }, (res) => { res.resume(); done(res.statusCode!); }).on('error', fail).end();
+    });
+  for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `LOCALHOST:${port}`, `[::1]:${port}`]) assert.equal(await raw({ host }), 200, host);
+  for (const host of [`evil.example:${port}`, 'evil.example', `localhost.evil.example:${port}`, `127.0.0.1.evil.example:${port}`]) {
+    assert.equal(await raw({ host }), 403, host);
+    assert.equal(await raw({ host }, 'GET', '/'), 403, `${host}, static`);
+  }
+
+  const boards = repo.listBoards().length;
+  const post = (origin: string, contentType = 'text/plain') =>
+    fetch(`${base}/api/boards`, { method: 'POST', headers: { 'Content-Type': contentType, Origin: origin }, body: '{"lang":"sv"}' });
+  for (const origin of ['https://evil.example', `http://evil.example:${port}`, 'null', 'http://127.0.0.1']) {
+    const res = await post(origin);
+    assert.equal(res.status, 403, origin);
+    assert.equal((await res.json()).code, 'forbidden');
+  }
+  assert.equal(repo.listBoards().length, boards, 'nothing was created');
+  assert.equal((await post(base, 'application/json')).status, 200, 'the app\'s own origin passes');
+});
+
 test('static files, path traversal, unknown routes', async () => {
   const res = await fetch(base + '/js/score.js');
   assert.equal(res.status, 200);
@@ -396,4 +431,44 @@ test('report: totals, every project, per-board insights, saved conclusions, Mark
   assert.match(md, /^# Rapport · \d{4}-\d{2}-\d{2}/);
   assert.match(md, /## Slutsatser/);
   assert.match(md, /cd ".*sjungande-bank" && claude/);
+});
+
+test('the daily dollar limit stops manual calls too, not just the autopilot', async () => {
+  const board = await newBoard();
+  const idea = await seed(board.id, 'Ett frö att förgrena');
+  await engine.idle();
+  repo.addSpend(board.id, 0.001); // spend of its own, so the test does not depend on earlier ones
+  const saved = settings;
+  settings = { ...settings, maxUsdPerDay: 0.0001 };
+  try {
+    const n = calls.length;
+    const r = await api('POST', `/api/ideas/${idea.id}/expand`);
+    assert.equal(r.status, 429);
+    assert.equal(r.data.code, 'global_budget');
+    assert.equal(calls.length, n, 'no model was called');
+  } finally {
+    settings = saved;
+  }
+  assert.equal((await api('POST', `/api/ideas/${idea.id}/expand`)).status, 200, 'under the limit it works again');
+});
+
+test('a limit of 0 still allows local models, and only them', async () => {
+  const board = await newBoard();
+  const idea = await seed(board.id, 'Ett frö för lokala modeller');
+  await engine.idle();
+  repo.addSpend(board.id, 0.001); // something paid has already been spent today
+  const saved = settings;
+  settings = { ...settings, maxUsdPerDay: 0 };
+  try {
+    await api('PATCH', `/api/boards/${board.id}`, { config: { models: { expand: 'ollama:qwen3.5:9b' } } });
+    assert.equal((await api('POST', `/api/ideas/${idea.id}/expand`)).status, 200, 'local model: allowed');
+    assert.equal(lastCall('expand').model, 'ollama:qwen3.5:9b');
+    await api('PATCH', `/api/boards/${board.id}`, { config: { models: { expand: '' } } });
+    const paid = await api('POST', `/api/ideas/${idea.id}/expand`);
+    assert.equal(paid.status, 429, 'paid model: refused');
+    assert.equal(paid.data.code, 'global_budget');
+    await engine.idle();
+  } finally {
+    settings = saved;
+  }
 });

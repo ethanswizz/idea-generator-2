@@ -3,6 +3,28 @@
 
 const DICT = {
   sv: {
+    chatgptAccount: "ChatGPT-konto",
+    chatgptCancel: "Avbryt inloggning",
+    chatgptUseAccount: "Använd kontot",
+    chatgptSignOut: "Logga ut",
+    chatgptEnablePlan: "Aktivera plananvändning",
+    chatgptLoadModels: "Hämta modeller",
+    chatgptResume: "Återuppta efter kontroll av användning",
+    chatgptWelcome: "Du använder din ChatGPT-plan",
+    chatgptWelcomeNote: "Berättigade förfrågningar använder din plan eller krediter. Hantera användningen i ChatGPT-inställningar.",
+    chatgptGotIt: "Jag förstår",
+    chatgptAddAccount: "Lägg till konto / arbetsyta",
+    chatgptActive: " (aktivt)",
+    chatgptSignedOut: " (utloggat)",
+    chatgptPending: "Slutför inloggningen i den andra fliken eller avbryt här.",
+    chatgptNote: "Använd en berättigad Plus- eller Pro-plan lokalt. Token stannar på datorn. Appens dollarbudget mäter inte plananvändningen; befintliga modeller ändras inte.",
+    chatgptOpenLoopback: "Öppna loopback-adressen för inloggning",
+    chatgptManageUsage: "Hantera användning",
+    chatgptContinue: "Continue with ChatGPT",
+    chatgptPlan: "ChatGPT-plan",
+    chatgptUsing: "Använder ChatGPT-plan",
+    chatgptAutopilotNote: "ChatGPT-planens användning mäts inte i USD. Autopiloten kan förbruka planens kvot tills OpenAI rapporterar en användningsgräns.",
+    err_chatgpt_popup_blocked: "Tillåt inloggningsfönstret och försök igen.",
     appName: 'Idégeneratorn',
     seedPlaceholder: 'Skriv en idé eller klistra in en länk … (Enter)',
     readingPage: 'Läser sidan …',
@@ -42,7 +64,7 @@ const DICT = {
     medal: 'Medalj', medalAuto: 'Juryn',
     announce: 'Annonsera', announceHint: 'Skicka idén som gäst till andra tavlor, där den kan korsas med deras idéer',
     spinoff: 'Ny tavla av idén', spinoffHint: 'Förfina idén i en egen tavla med den som mål',
-    project: 'Claude Code-projekt', projectHint: 'Skapa en projektmapp med CLAUDE.md som Claude Code kan börja från',
+    project: 'Claude Code-projekt', projectHint: 'Skapa en projektmapp med BRIEF.md och CLAUDE.md som Claude Code kan börja från',
     projectMaking: 'Skriver brief …',
     revealProject: 'Visa i Finder', copyStart: 'Kopiera startkommando', copied: 'Kopierat',
     source: 'Källa', spinoffs: 'Egna tavlor', keywords: 'Nyckelord',
@@ -50,6 +72,7 @@ const DICT = {
     // overview
     overview: 'Översikt', topIdeas: 'Topplista', noIdeasYet: 'Tavlan är tom. Skriv ett frö nedan, eller hämta spaning från vänsterpanelen.',
     evolution: 'Evolution', evoLine: 'Generation {g} · snitt {first} → {latest} · bäst {best}', evoShort: 'Generation {g} · bäst {best}',
+    evoStagnant: 'De senaste {n} idéerna (snitt {latest}) blev inte bättre än de {n} före (snitt {previous}) och slog inte tavlans bästa ({best}). Lägg till ett frö, en gäst eller ett spår för nytt material, eller granska de bästa idéerna.',
     summary: 'Sammanfattning', summarize: 'Sammanfatta tavlan', resummarize: 'Uppdatera', summaryStale: '{n} nya idéer sedan sammanfattningen',
     themes: 'Teman', strongest: 'Starkast', gaps: 'Luckor', nextSteps: 'Nästa steg',
     // leads
@@ -63,6 +86,7 @@ const DICT = {
     ap_board_budget: 'Dagsbudgeten är slut · fortsätter i morgon', ap_global_budget: 'Global dagsbudget slut · fortsätter i morgon',
     ap_backoff: 'Fel · försöker igen om {s}', ap_error: 'Fel: {m}', ap_idle: 'Väntar', ap_idle_empty: 'Väntar på ett frö',
     ap_idle_nothing: 'Inget mer att göra just nu',
+    ap_idle_stagnant: 'Pausad: ingen förbättring',
     apMeta: '{n} steg senaste timmen · ${usd} i dag',
     // board settings
     general: 'Allmänt', language: 'Språk (reserv för genererad text)', flow: 'Skapandeflöde', flowName: 'Flödets namn',
@@ -70,10 +94,11 @@ const DICT = {
     saveAsTemplate: 'Spara som mall', templateSaved: 'Mallen sparades',
     jury: 'Jury', judgeGuidance: 'Extra riktlinjer till juryn', judgeGuidancePh: 't.ex. Belöna lösningar som fungerar utomhus året runt.',
     autoProject: 'Juryn gör guldidéer till Claude Code-projekt',
+    stopWhenStagnant: 'Pausa när de senaste idéerna inte blir bättre',
     researchers: 'Spanare', xScout: 'X-trender (Grok via OpenRouter)', researchScout: 'AI-forskning (Hugging Face)', focus: 'Extra fokus',
     focusPh: 'utöver målet, t.ex. "ljudinstallationer"',
     autopilot: 'Autopilot', mode: 'Läge', pace: 'Sekunder mellan steg', stepsPerHour: 'Max steg per timme', usdPerDay: 'Max USD per dag',
-    rateNote: 'Dollargränser räknar bara leverantörer som rapporterar kostnad (OpenRouter, Anthropic). 0 = bara gratis (lokala) modeller.',
+    rateNote: 'Dollargränser räknar bara leverantörer som rapporterar kostnad (OpenRouter, Anthropic). ChatGPT-planens användning är separat och begränsas inte i USD.',
     models: 'Modeller', modelsBoardNote: 'Tomt fält = appens inställning.',
     role_distill: 'Destillera frö', role_expand: 'Förgrena', role_combine: 'Korsa', role_judge: 'Jury', role_summary: 'Sammanfatta',
     role_research: 'Forskningsspanare', role_x: 'X-spanare', role_brief: 'Projektbrief',
@@ -105,10 +130,32 @@ const DICT = {
     gold: '🥇 Guld: {t}', projectCreated: 'Claude Code-projekt skapat: {p}', exhibitExit: 'Esc lämnar utställningsläget',
     err_no_key: 'Ingen API-nyckel: {m}', err_bad_key: 'Nyckeln godtogs inte: {m}', err_unreachable: 'Når inte tjänsten: {m}',
     err_no_search: '{m}', err_url_unreadable: 'Kunde inte läsa länken: {m}', err_url_no_text: 'Sidan har för lite läsbar text.',
-    err_too_few: 'Sammanfattningen behöver minst två idéer.', err_generic: 'Något gick fel: {m}',
+    err_too_few: 'Sammanfattningen behöver minst två idéer.', err_global_budget: 'Den globala gränsen (USD per dag) är nådd. Höj den i Inställningar eller vänta till i morgon; lokala modeller fungerar fortfarande.', err_generic: 'Något gick fel: {m}',
     firstRun: 'Välkommen! Börja med en tavla och ett mål.',
   },
   en: {
+    chatgptAccount: "ChatGPT account",
+    chatgptCancel: "Cancel sign-in",
+    chatgptUseAccount: "Use this account",
+    chatgptSignOut: "Sign out",
+    chatgptEnablePlan: "Enable plan usage",
+    chatgptLoadModels: "Load models",
+    chatgptResume: "Resume after reviewing usage",
+    chatgptWelcome: "You're using your ChatGPT plan",
+    chatgptWelcomeNote: "Eligible requests use your plan or credits. Manage usage in ChatGPT Settings.",
+    chatgptGotIt: "Got it",
+    chatgptAddAccount: "Add another account / workspace",
+    chatgptActive: " (active)",
+    chatgptSignedOut: " (signed out)",
+    chatgptPending: "Finish sign-in in the other tab, or cancel here.",
+    chatgptNote: "Use an eligible Plus or Pro plan in this local app. Tokens stay on this computer. Plan usage is not measured by the app’s dollar budget; existing models stay unchanged.",
+    chatgptOpenLoopback: "Open loopback address to sign in",
+    chatgptManageUsage: "Manage usage",
+    chatgptContinue: "Continue with ChatGPT",
+    chatgptPlan: "ChatGPT plan",
+    chatgptUsing: "Using ChatGPT plan",
+    chatgptAutopilotNote: "ChatGPT plan usage is not measured in USD. Autopilot can consume plan allowance until OpenAI reports a usage limit.",
+    err_chatgpt_popup_blocked: "Allow the sign-in popup and try again.",
     appName: 'Idea Generator',
     seedPlaceholder: 'Write an idea or paste a link … (Enter)',
     readingPage: 'Reading the page …',
@@ -146,13 +193,14 @@ const DICT = {
     medal: 'Medal', medalAuto: 'Jury',
     announce: 'Announce', announceHint: 'Send the idea as a guest to other boards, where it can cross with their ideas',
     spinoff: 'New board from idea', spinoffHint: 'Refine the idea on a board of its own, with the idea as the goal',
-    project: 'Claude Code project', projectHint: 'Create a project folder with a CLAUDE.md that Claude Code can start from',
+    project: 'Claude Code project', projectHint: 'Create a project folder with a BRIEF.md and CLAUDE.md that Claude Code can start from',
     projectMaking: 'Writing the brief …',
     revealProject: 'Show in Finder', copyStart: 'Copy start command', copied: 'Copied',
     source: 'Source', spinoffs: 'Own boards', keywords: 'Keywords',
     deleteIdea: 'Delete idea', confirmDelete: 'Delete "{t}"?',
     overview: 'Overview', topIdeas: 'Top ideas', noIdeasYet: 'The board is empty. Write a seed below, or pull leads from the left panel.',
     evolution: 'Evolution', evoLine: 'Generation {g} · mean {first} → {latest} · best {best}', evoShort: 'Generation {g} · best {best}',
+    evoStagnant: 'The latest {n} ideas (mean {latest}) did no better than the {n} before (mean {previous}) and did not beat the board\'s best ({best}). Add a seed, a guest or a lead for new material, or review the best ideas.',
     summary: 'Summary', summarize: 'Summarize the board', resummarize: 'Refresh', summaryStale: '{n} new ideas since the summary',
     themes: 'Themes', strongest: 'Strongest', gaps: 'Gaps', nextSteps: 'Next steps',
     leadsX: 'X trends', leadsResearch: 'AI research', refresh: 'Fetch', refreshing: 'Scouting …',
@@ -164,16 +212,18 @@ const DICT = {
     ap_board_budget: 'Daily budget spent · resumes tomorrow', ap_global_budget: 'Global daily budget spent · resumes tomorrow',
     ap_backoff: 'Error · retrying in {s}', ap_error: 'Error: {m}', ap_idle: 'Waiting', ap_idle_empty: 'Waiting for a seed',
     ap_idle_nothing: 'Nothing more to do right now',
+    ap_idle_stagnant: 'Paused: no progress',
     apMeta: '{n} steps in the last hour · ${usd} today',
     general: 'General', language: 'Language (fallback for generated text)', flow: 'Creation flow', flowName: 'Flow name',
     systemPrompt: 'Role (system prompt)', expandPrompt: 'Branching', combinePrompt: 'Crossing', applyTemplate: 'Use template',
     saveAsTemplate: 'Save as template', templateSaved: 'Template saved',
     jury: 'Jury', judgeGuidance: 'Extra guidance for the jury', judgeGuidancePh: 'e.g. Reward solutions that work outdoors all year.',
     autoProject: 'The jury turns gold ideas into Claude Code projects',
+    stopWhenStagnant: 'Pause when the latest ideas stop getting better',
     researchers: 'Scouts', xScout: 'X trends (Grok via OpenRouter)', researchScout: 'AI research (Hugging Face)', focus: 'Extra focus',
     focusPh: 'besides the goal, e.g. "sound installations"',
     autopilot: 'Autopilot', mode: 'Mode', pace: 'Seconds between steps', stepsPerHour: 'Max steps per hour', usdPerDay: 'Max USD per day',
-    rateNote: 'Dollar limits only count providers that report cost (OpenRouter, Anthropic). 0 = free (local) models only.',
+    rateNote: 'Dollar limits only count providers that report cost (OpenRouter, Anthropic). ChatGPT plan usage is separate and is not capped in USD.',
     models: 'Models', modelsBoardNote: 'Empty field = the app setting.',
     role_distill: 'Distill seed', role_expand: 'Branch', role_combine: 'Cross', role_judge: 'Jury', role_summary: 'Summarize',
     role_research: 'Research scout', role_x: 'X scout', role_brief: 'Project brief',
@@ -200,22 +250,23 @@ const DICT = {
     gold: '🥇 Gold: {t}', projectCreated: 'Claude Code project created: {p}', exhibitExit: 'Esc leaves exhibition mode',
     err_no_key: 'No API key: {m}', err_bad_key: 'The key was not accepted: {m}', err_unreachable: 'Cannot reach the service: {m}',
     err_no_search: '{m}', err_url_unreadable: 'Could not read the link: {m}', err_url_no_text: 'The page has too little readable text.',
-    err_too_few: 'The summary needs at least two ideas.', err_generic: 'Something went wrong: {m}',
+    err_too_few: 'The summary needs at least two ideas.', err_global_budget: 'The global limit (USD per day) is reached. Raise it in Settings or wait until tomorrow; local models still work.', err_generic: 'Something went wrong: {m}',
     firstRun: 'Welcome! Start with a board and a goal.',
   },
 };
 
-let lang = localStorage.getItem('ideagen.lang') || (navigator.language?.startsWith('sv') ? 'sv' : 'en');
+const locale = value => typeof value === 'string' && /^sv(?:-|$)/i.test(value) ? 'sv' : 'en';
+let lang = locale(localStorage.getItem('ideagen.lang') || navigator.language);
 
 export const getLang = () => lang;
 export function setLang(l) {
-  lang = l === 'en' ? 'en' : 'sv';
+  lang = locale(l);
   localStorage.setItem('ideagen.lang', lang);
   document.documentElement.lang = lang;
 }
 
 export function t(key, vars = {}) {
-  let s = DICT[lang][key] ?? DICT.sv[key] ?? key;
+  let s = DICT[lang]?.[key] ?? DICT.en[key] ?? DICT.sv[key] ?? key;
   for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
   return s;
 }

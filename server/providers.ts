@@ -315,6 +315,12 @@ export function makeChat(getSettings: () => AppSettings, chatgpt?: ChatGPT): Cha
   };
 }
 
+/** ChatGPT uses plan allowance, not the app's USD meter. All existing paid-provider gates remain. */
+export function usesUsdBudget(model: string) {
+  const provider = parseModel(model).provider;
+  return provider !== 'chatgpt' && !PROVIDERS[provider].local;
+}
+
 /** List a provider's models, also used as a connection test. */
 export async function listModels(settings: AppSettings, p: ProviderId, chatgpt?: ChatGPT): Promise<string[]> {
   if (p === 'chatgpt') {

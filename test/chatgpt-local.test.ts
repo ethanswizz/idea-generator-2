@@ -7,12 +7,13 @@ import { localRequest } from '../server/local-request.ts';
 import { fileStore } from '../server/chatgpt-store.ts';
 import { signInFlow } from '../public/js/chatgpt-flow.js';
 
-test('local requests reject foreign hosts, ports, origins, form posts and non-loopback peers', () => {
+test('local request trust rejects foreign hosts, ports, origins and non-loopback peers independently of media type', () => {
   const request = { socket: { remoteAddress: '127.0.0.1', localPort: 8300 }, method: 'POST', headers: { host: '127.0.0.1:8300', origin: 'http://127.0.0.1:8300', 'content-type': 'application/json' } };
   assert.equal(localRequest(request as any), true);
-  for (const patch of [{ host: 'evil.example:8300' }, { host: '127.0.0.1:8000' }, { origin: 'https://evil.example' }, { origin: 'null' }, { 'content-type': 'text/plain' }, { 'sec-fetch-site': 'cross-site' }]) {
+  for (const patch of [{ host: 'evil.example:8300' }, { host: '127.0.0.1:8000' }, { origin: 'https://evil.example' }, { origin: 'null' }, { 'sec-fetch-site': 'cross-site' }]) {
     assert.equal(localRequest({ ...request, headers: { ...request.headers, ...patch } } as any), false);
   }
+  assert.equal(localRequest({ ...request, headers: { ...request.headers, 'content-type': 'text/plain' } } as any), true);
   assert.equal(localRequest({ ...request, socket: { ...request.socket, remoteAddress: '192.168.1.2' } } as any), false);
   const navigation = { ...request, method: 'GET', headers: { host: '127.0.0.1:8300', 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' } };
   assert.equal(localRequest(navigation as any, false, true), true);

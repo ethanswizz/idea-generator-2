@@ -123,3 +123,38 @@ test('autoStep with the real engine: judge first, grow a small pool, then breed'
   assert.ok(ideas.every((i) => i.judgedAt), 'every step leaves its ideas judged');
   assert.ok(ideas.some((i) => i.kind === 'combine' && i.generation >= 2));
 });
+
+test('autoStep pauses a board whose latest ideas stopped improving, unless the stop is off', async () => {
+  const repo = openDb(':memory:');
+  const asked: string[] = [];
+  const chat = async (r: ChatRequest) => {
+    asked.push(r.schemaName);
+    const value =
+      r.schemaName === 'expand' ? { ideas: [1, 2, 3].map((k) => ({ title: `Idé ${asked.length}.${k}`, pitch: 'p' })) }
+      : r.schemaName === 'judgement' ? { reason: 'r', originality: 3, feasibility: 3, impact: 3, keywords: ['k'] }
+      : { title: `Korsning ${asked.length}`, pitch: 'p' };
+    return { value, costUsd: 0 };
+  };
+  const engine = createEngine({ repo, chat, settings: () => DEFAULT_APP_SETTINGS, gitInit: false });
+  const board = repo.createBoard({ title: 'B' });
+  const judged = { originality: 3, feasibility: 3, impact: 3, reason: 'r' };
+  const seed = repo.insertIdea({ boardId: board.id, title: 'Frö', pitch: '', kind: 'seed', x: 0, y: 0, generation: 0 });
+  repo.saveJudgement(seed.id, judged);
+  for (let n = 0; n < 16; n++) {
+    const i = repo.insertIdea({ boardId: board.id, title: `Barn ${n}`, pitch: 'p', kind: 'expand', x: n, y: 0, generation: 1 }, [seed.id]);
+    repo.saveJudgement(i.id, judged);
+  }
+
+  asked.length = 0;
+  assert.deepEqual(await engine.autoStep(board.id), { did: 'idle', reason: 'stagnant' });
+  assert.deepEqual(asked, [], 'a paused step calls no model');
+
+  repo.updateBoard(board.id, { config: { stopWhenStagnant: false } });
+  assert.notEqual((await engine.autoStep(board.id)).did, 'idle', 'with the stop off it keeps breeding');
+
+  repo.updateBoard(board.id, { config: { stopWhenStagnant: true } });
+  assert.equal((await engine.autoStep(board.id)).reason, 'stagnant');
+  repo.insertIdea({ boardId: board.id, title: 'Nytt frö', pitch: '', kind: 'seed', x: 0, y: 9, generation: 0 });
+  assert.equal((await engine.autoStep(board.id)).did, 'judge', 'a new seed is judged…');
+  assert.notEqual((await engine.autoStep(board.id)).did, 'idle', '…and wakes the board up');
+});

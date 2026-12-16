@@ -6,7 +6,7 @@ export function signInFlow(api, openWindow, changed) {
     async start(accountId, consent = false) {
       if (busy) return;
       popup = openWindow();
-      if (!popup) throw new Error('Allow the sign-in popup and try again.');
+      if (!popup) throw Object.assign(new Error('popup_blocked'), { code: 'chatgpt_popup_blocked' });
       popup.opener = null;
       busy = true; changed();
       starting = api('POST', '/api/chatgpt/start', { accountId, consent });

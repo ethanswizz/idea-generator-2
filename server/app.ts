@@ -20,7 +20,15 @@ export type Runtime = {
   received(): boolean;
 };
 
-type Deps = { repo: Repo; engine: Engine; autopilot: Autopilot; runtime: Runtime; publicDir: string; chatgpt?: ChatGPT };
+type Deps = {
+  repo: Repo; engine: Engine; autopilot: Autopilot; runtime: Runtime; publicDir: string; chatgpt?: ChatGPT;
+  /** Extra host names to answer to, besides loopback (for `HOST=0.0.0.0`, port forwards and proxies). */
+  allowedHosts?: string[];
+};
+
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+/** `Host` or `Origin` host without its port, lower-cased: "LocalHost:8300" → "localhost", "[::1]:8300" → "[::1]". */
+const hostName = (host: string) => host.trim().toLowerCase().replace(/:\d+$/, '');
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -37,6 +45,9 @@ const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice
 const daysOf = (url: URL) => Math.min(365, Math.max(1, Number(url.searchParams.get('days')) || 30));
 
 async function readJson(req: IncomingMessage): Promise<any> {
+  if (req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+    throw new AppError(415, 'unsupported_media_type', 'Content-Type must be application/json');
+  }
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req) {
@@ -164,8 +175,28 @@ export function reportMarkdown(r: ReturnType<Repo['report']>, lang: 'sv' | 'en')
   return out.join('\n');
 }
 
-export function createHandler({ repo, engine, autopilot, runtime, publicDir, chatgpt }: Deps) {
+export function createHandler({ repo, engine, autopilot, runtime, publicDir, chatgpt, allowedHosts = [] }: Deps) {
   const root = resolve(publicDir);
+  const hosts = new Set([...LOOPBACK_HOSTS, ...allowedHosts.map(hostName).filter(Boolean)]);
+
+  /**
+   * There is no login, so the browser is the only gatekeeper. Two ways past it are closed here:
+   * - DNS rebinding: a foreign domain that resolves to 127.0.0.1 is same-origin with this server,
+   *   but its requests still carry the foreign name in `Host`.
+   * - Cross-site requests: a page elsewhere can POST here without reading the answer, but the
+   *   browser names that page in `Origin`.
+   * Returns the reason a request is refused, or null.
+   */
+  function refused(req: IncomingMessage): string | null {
+    const host = req.headers.host ?? '';
+    if (!hosts.has(hostName(host))) return 'Forbidden host';
+    const origin = req.headers.origin;
+    if (origin === undefined) return null;
+    try {
+      if (new URL(origin).host.toLowerCase() === host.trim().toLowerCase()) return null;
+    } catch {}
+    return 'Forbidden origin';
+  }
 
   function providerStatus() {
     const s = runtime.get();
@@ -180,6 +211,13 @@ export function createHandler({ repo, engine, autopilot, runtime, publicDir, cha
       spentTotal: repo.spentTotal(),
     };
   }
+
+  const usesChatGPT = (models: unknown) => !!models && typeof models === 'object' &&
+    Object.values(models).some(m => typeof m === 'string' && m.startsWith('chatgpt:'));
+  // Writes can schedule background judging/autopilot or change its inputs. Once
+  // ChatGPT is selected anywhere, LAN writes must not influence that workload.
+  // This uses configuration only, never opens or inspects the credential store.
+  const chatgptConfigured = () => usesChatGPT(runtime.get().models) || repo.listBoards().some(b => usesChatGPT(b.config.models));
 
   type Handler = (p: string[], body: any, url: URL) => Promise<unknown> | unknown;
   const routes: [string, RegExp, Handler][] = [
@@ -325,12 +363,14 @@ export function createHandler({ repo, engine, autopilot, runtime, publicDir, cha
 
   return async function handler(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://localhost');
+    const why = refused(req);
+    if (why) return send(res, 403, { error: why, code: 'forbidden' });
     try {
-      // The browser retains cross-site fetch metadata through the callback's redirect.
-      // This static confirmation document exposes no account data or credential actions.
-      const publicNavigation = url.pathname === '/' || url.pathname === '/auth/chatgpt/done';
-      if (!localRequest(req, url.pathname === '/auth/callback', publicNavigation)) return send(res, 403, { error: 'Only same-origin loopback requests are allowed' });
+      const trustedLocal = localRequest(req);
+      const requireLocal = () => { if (!trustedLocal) throw new AppError(403, 'chatgpt_local_only', 'ChatGPT operations require same-origin loopback access'); };
       if (url.pathname.startsWith('/auth/') || url.pathname.startsWith('/api/chatgpt')) {
+        // The callback and its static completion document are cross-site navigations.
+        if (!localRequest(req, url.pathname === '/auth/callback', url.pathname === '/auth/chatgpt/done')) requireLocal();
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Referrer-Policy', 'no-referrer');
         if (!chatgpt) throw new ChatGPTError('chatgpt_disabled', 'ChatGPT requires the local 127.0.0.1 server');
@@ -369,12 +409,15 @@ export function createHandler({ repo, engine, autopilot, runtime, publicDir, cha
         if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method not allowed' });
         return await serveStatic(url.pathname, res);
       }
+      if (url.pathname === '/api/providers/chatgpt/models') requireLocal();
+      if (!['GET', 'HEAD'].includes(req.method ?? '') && chatgptConfigured()) requireLocal();
       const ev = url.pathname.match(/^\/api\/boards\/(\d+)\/events$/);
       if (ev && req.method === 'GET') return events(+ev[1], req, res);
       for (const [method, re, fn] of routes) {
         const m = url.pathname.match(re);
         if (!m || method !== req.method) continue;
         const body = method === 'GET' || method === 'DELETE' ? {} : await readJson(req);
+        if (usesChatGPT(body?.models) || usesChatGPT(body?.config?.models)) requireLocal();
         const out: any = await fn(m.slice(1), body, url);
         if (out?.__raw !== undefined) return send(res, 200, out.__raw, out.type);
         return send(res, 200, out);
